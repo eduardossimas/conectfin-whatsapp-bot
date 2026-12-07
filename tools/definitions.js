@@ -8,7 +8,7 @@ export const TOOLS = {
     name: "create_transaction",
     description: "Cria um lançamento financeiro (receita ou despesa) no sistema",
     required_params: ["tipo", "descricao", "valor"],
-    optional_params: ["data_competencia", "data_pagamento", "data_vencimento", "categoria_sugerida", "confirmada"],
+    optional_params: ["data_competencia", "data_pagamento", "data_vencimento", "categoria_sugerida"],
     param_types: {
       tipo: { type: "string", enum: ["receita", "despesa"] },
       descricao: { type: "string", maxLength: 140 },
@@ -16,8 +16,7 @@ export const TOOLS = {
       data_competencia: { type: "date", format: "YYYY-MM-DD" },
       data_pagamento: { type: "date", format: "YYYY-MM-DD", nullable: true },
       data_vencimento: { type: "date", format: "YYYY-MM-DD", nullable: true },
-      categoria_sugerida: { type: "string", nullable: true },
-      confirmada: {type: "boolean", default: false}
+      categoria_sugerida: { type: "string", nullable: true }
     }
   },
   
@@ -123,26 +122,14 @@ export function validateToolParams(toolName, params = {}) {
   const errors = [];
   const missing = [];
   
-  // Verificar parâmetros obrigatórios
-const temConfirmada = tool.param_types?.confirmada;
-const temIndice = params.indice != null;
-if ((temConfirmada && params.confirmada === true) || temIndice) {
-  // skip obrigatórios — pending tem os dados ou o candidato vem da lista de escolha
-} else {
-  for (const requiredParam of tool.required_params) {
-    if (params[requiredParam] === undefined || params[requiredParam] === null) {
-      missing.push(requiredParam);
+  // A escolha por índice usa o candidato armazenado pela ferramenta.
+  if (params.indice == null) {
+    for (const requiredParam of tool.required_params) {
+      if (params[requiredParam] === undefined || params[requiredParam] === null) {
+        missing.push(requiredParam);
+      }
     }
   }
-}
-
-if (temConfirmada && params.confirmada === true) {
-  // skip obrigatórios
-} else if (temIndice) {
-  // skip obrigatórios (descricao) — o candidato vem da lista guardada
-} else {
-  // valida required_params
-}
   
   // Validar tipos dos parâmetros fornecidos
   for (const [paramName, paramValue] of Object.entries(params)) {

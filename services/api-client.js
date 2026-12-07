@@ -159,7 +159,7 @@ class ConectFinAPI {
    */
   handleError(error, method, url) {
     const status = error.response?.status;
-    const message = error.response?.data?.message || error.message;
+    const message = error.response?.data?.message || error.response?.data?.error || error.message;
     
     console.error(`❌ [API] Erro ${method} ${url}:`, {
       status,

@@ -1,7 +1,6 @@
-/* 
-Arquivo de serviço para gerenciar transações pendentes 
-Antes de elas serem confirmadas pelo usuário
-*/
+/*
+ * Estado temporário de interações financeiras que aguardam uma resposta do usuário.
+ */
 
 const pendingMap = new Map();
 const EXPIRY_MS = 30 * 60 * 1000; // 30 minutos em milisegundos

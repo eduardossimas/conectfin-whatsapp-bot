@@ -88,7 +88,7 @@ class DatabaseService {
       return accounts || [];
     } catch (error) {
       console.error('[DB] ❌ Erro ao buscar contas:', error.message);
-      return [];
+      throw error;
     }
   }
 
@@ -141,7 +141,8 @@ class DatabaseService {
         data_competencia: transactionData.data_competencia,
         data_lancamento: transactionData.data_competencia, // Usa competência como lançamento
         data_vencimento: transactionData.data_vencimento || null,
-        data_pagamento: transactionData.data_pagamento || null
+        data_pagamento: transactionData.data_pagamento || null,
+        recurrence_end_date: transactionData.recurrence_end_date || null
       };
 
       console.log('[DB] 📦 Payload completo:', JSON.stringify(payload, null, 2));

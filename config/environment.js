@@ -95,8 +95,8 @@ export const config = {
   
   // AI Models
   OPENAI_MODEL: "gpt-4.1-mini",
-  GEMINI_PRIMARY: "gemini-3.1-flash-lite",
-  GEMINI_FALLBACK: "gemini-1.5-flash",
+  GEMINI_PRIMARY: "gemini-3.6-flash",
+  GEMINI_FALLBACK: "gemini-3.5-flash-lite",
   
   // Message Polish (Groq para reescrever as mensagens de forma mais natural)
   GROQ_MODEL: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
