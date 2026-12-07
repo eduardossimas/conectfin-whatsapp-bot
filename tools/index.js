@@ -6,4 +6,4 @@
  */
 
 export { TOOLS, validateToolParams, getMissingParamsMessage } from "./definitions.js";
-export { executeTool } from "./executors.js";
+export { executeTool, handlePendingTransactionReply } from "./executors.js";

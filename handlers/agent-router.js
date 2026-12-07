@@ -8,7 +8,7 @@
 import { runAgent } from "../services/ai-service.js";
 import { getUserByPhone } from "../services/database-service.js";
 import { sendWhatsAppText, formatErrorMessage } from "../services/whatsapp-service-unified.js";
-import { TOOLS, executeTool } from "../tools/index.js";
+import { TOOLS, executeTool, handlePendingTransactionReply } from "../tools/index.js";
 import { sleep } from "../utils/helpers.js";
 import { config, isAllowedWhatsAppPhone, getPhoneVariants } from "../config/environment.js";
 import BaileysClient from '../baileys-client.js';
@@ -19,12 +19,11 @@ import {
   markPaymentReminderSent,
 } from "../services/conversation-memory.js";
 import { polishAndSend } from "../services/message-polish-service.js";
+import { isDuplicateIncomingMessage } from "../services/incoming-message-deduplication.js";
 import {
   endSupport,
   getSupportCustomerFromMessage,
-  getCustomerState,
   isWaitingForSupport,
-  markChoicePending,
   shouldAskDailyChoice,
   startAssistant,
   startSupport,
@@ -41,10 +40,8 @@ const notifiedSupportContacts = new Set();
 const notifyingSupportContacts = new Set();
 const DAILY_CHOICE_MESSAGE =
   "Olá! 👋\n\n" +
-  "Como você gostaria de ser atendido hoje?\n\n" +
-  "1️⃣ Falar com o suporte\n" +
-  "2️⃣ Usar o assistente para lançamentos ou relatórios\n\n" +
-  "Responda *suporte* ou *assistente*.";
+  "Se quiser falar com o suporte, escreva *suporte*.\n" +
+  "Caso contrário, envie sua solicitação por aqui e eu ajudo com lançamentos e relatórios.";
 
 export async function sendPaymentReminders(phone) {
   console.log(`🔔 [REMINDER] Verificando lembrete para ${phone}`);
@@ -125,11 +122,14 @@ function parseReminderDate(value) {
 }
 
 function isSupportChoice(text = "") {
-  return /\b(suporte|atendimento humano|falar com uma pessoa)\b/i.test(text);
-}
+  const normalized = String(text)
+    .trim()
+    .toLocaleLowerCase("pt-BR")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 
-function isAssistantChoice(text = "") {
-  return /\b(assistente|lançamento|lancamento|relatório|relatorio)\b/i.test(text);
+  return /^(suporte|atendimento|atendimento humano|atendente)$/.test(normalized) ||
+    /\b(quero|preciso|gostaria|falar|chamar|transferir|passar)\b.{0,30}\b(suporte|atendimento|atendente|uma pessoa|alguem)\b/.test(normalized);
 }
 
 function getSupportRequestMessage(user, from) {
@@ -200,6 +200,17 @@ export async function handleWhatsAppMessageAgent(message) {
   
   try {
     console.log('\n🤖 [AGENT-ROUTER] Processando mensagem com sistema de agente...');
+
+    const messageId =
+      message.messageId ||
+      message.message_id ||
+      message.key?.id ||
+      message.id;
+    const sender = message.from || message.key?.remoteJid;
+    if (isDuplicateIncomingMessage(sender, messageId)) {
+      console.log(`⏭️ [AGENT-ROUTER] Evento duplicado ignorado: ${sender}/${messageId}`);
+      return;
+    }
     
     // ============ 1. PARSEAR MENSAGEM (se necessário) ============
     let parsed;
@@ -321,32 +332,28 @@ export async function handleWhatsAppMessageAgent(message) {
       return;
     }
 
-    // Exibe a escolha apenas na primeira mensagem do cliente em cada dia.
+    // Informa sobre o suporte na primeira mensagem do cliente em cada dia.
     if (shouldAskDailyChoice(from)) {
-      markChoicePending(from);
+      startAssistant(from);
       await sendWhatsAppText(
         originalJid || from,
         DAILY_CHOICE_MESSAGE
       );
-      return;
     }
 
-    const customerState = getCustomerState(from);
-    if (customerState?.status === "awaiting_choice") {
-      if (isSupportChoice(incomingText)) {
-        await startCustomerSupport(from, originalJid, user);
-        return;
+    const pendingTransactionResult = await handlePendingTransactionReply(
+      user,
+      incomingText,
+      { user, from, originalJid }
+    );
+    if (pendingTransactionResult) {
+      addMessage(from, "user", incomingText);
+      const response = pendingTransactionResult.message;
+      if (response) {
+        await sendWhatsAppText(originalJid || from, response);
+        addMessage(from, "assistant", response);
       }
-
-      if (isAssistantChoice(incomingText)) {
-        startAssistant(from);
-      } else {
-        await sendWhatsAppText(
-          originalJid || from,
-          "Por favor, responda *suporte* para falar com uma pessoa ou *assistente* para lançamentos e relatórios."
-        );
-        return;
-      }
+      return;
     }
 
     // ============ 3. PREPARAR MENSAGEM DO USUÁRIO ============
@@ -528,7 +535,11 @@ async function processToolResult(result, toolName, context) {
     
     // Tool executada com sucesso - enviar mensagem formatada
     if (result.message) {
-        await polishAndSend(sendTo, result.message);
+        if (toolName === "create_transaction") {
+          await sendWhatsAppText(sendTo, result.message);
+        } else {
+          await polishAndSend(sendTo, result.message);
+        }
       sentMessage = result.message;
     }
   } else {

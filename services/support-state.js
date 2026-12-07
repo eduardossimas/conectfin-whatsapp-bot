@@ -20,14 +20,6 @@ export function shouldAskDailyChoice(phone) {
   return !state || state.lastChoiceDate !== todayKey();
 }
 
-export function markChoicePending(phone) {
-  const key = normalizePhone(phone);
-  customerStates.set(key, {
-    status: "awaiting_choice",
-    lastChoiceDate: todayKey(),
-  });
-}
-
 export function startSupport(phone) {
   const key = normalizePhone(phone);
   customerStates.set(key, {

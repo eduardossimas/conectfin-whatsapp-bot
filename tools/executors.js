@@ -10,7 +10,6 @@ import isBetween from "dayjs/plugin/isBetween.js";
 import 'dayjs/locale/pt-br.js';
 import dbService from "../services/database-service.js";
 import { 
-  getBancoIdPadrao, 
   getAllUserCategorias,
   getLancamentosParaFluxoCaixa
 } from "../services/database-service.js";
@@ -19,7 +18,7 @@ import { formatCurrency, formatDate } from "../utils/helpers.js";
 import { validateToolParams, getMissingParamsMessage } from "./definitions.js";
 import { gerarGraficoFluxoCaixa } from "../services/chart-service-svg.js";
 import { sendWhatsAppImage } from "../services/whatsapp-service-unified.js";
-import { setPending, getPendingWithMerge, clearPending, setPendingChoice, getPendingChoice, clearPendingChoice } from "../services/pending-transaction.js";
+import { setPending, getPending, clearPending, setPendingChoice, getPendingChoice, clearPendingChoice } from "../services/pending-transaction.js";
 
 // Configurar dayjs com plugins
 dayjs.extend(utc);
@@ -101,47 +100,35 @@ export async function executeTool(toolName, params, context) {
 // ========================= EXECUTORES ESPECÍFICOS =========================
 
 /**
- * Cria um lançamento financeiro, mas antes confirma o lançamento com o usuário
+ * Inicia a criação do lançamento e solicita a conta bancária.
  */
 async function executeCreateTransaction(params, context) {
   const { user } = context;
 
-  //============ SE CONFIRMADO: executa pendente =============
-  if(params.confirmada){
-    const merged = getPendingWithMerge(user.id, params);
-    clearPending(user.id);
-    if(!merged){
-      return {
-        success: false,
-        error: "no_pending",
-        message: "Não há transações pendentes para confirmar. Por favor, inicie uma nova transação."
-      };
-    }
-    return await actuallyCreateTransaction(merged, context);
+  const accounts = await dbService.getUserAccounts(user.id);
+  if (!accounts.length) {
+    return {
+      success: false,
+      error: "no_bank",
+      message: "Você ainda não tem nenhuma conta bancária configurada no ConectFin. Cadastre uma conta no sistema para registrar lançamentos."
+    };
   }
 
-  // Normalizar dados
-  const today = dayjs.tz(dayjs(), "America/Sao_Paulo").format("YYYY-MM-DD");
-  const tipo = params.tipo; // "receita" ou "despesa"
-  const descricao = params.descricao;
-  const valor = Number(params.valor);
-  const data_vencimento = params.data_vencimento || today;
+  setPending(user.id, {
+    flow: "create_transaction",
+    step: "bank",
+    data: params,
+    accounts
+  });
 
-  //============ PRIMEIRA CHAMADA: salva como pendente e retorna a preview =============  
-  const tipoEmoji = tipo === "receita" ? "💚" : "🔴";
-  const tipoLabel = tipo === "receita" ? "Receita" : "Despesa";
-  const valorFormatado = formatCurrency(valor);
-  const dataFormatada = formatDate(data_vencimento);
+  const accountOptions = accounts
+    .map((account, index) => `${index + 1}. ${account.nome_banco}`)
+    .join("\n");
 
-  const previewMsg = `${tipoEmoji} *Vou registrar*
- ${descricao}
-💰 ${valorFormatado}
-📅 Data: ${dataFormatada}
-🕒 Confirma o lançamento?`;
-
-  setPending(user.id, params);
-
-  return { success: true, message: previewMsg};
+  return {
+    success: true,
+    message: `Em qual conta bancária devo registrar esse lançamento?\n\n${accountOptions}\n\nResponda com o número ou o nome da conta.`
+  };
 }
 
 async function actuallyCreateTransaction(params, context) {
@@ -153,17 +140,8 @@ async function actuallyCreateTransaction(params, context) {
   const data_competencia = params.data_competencia || dayjs.tz(dayjs(), "America/Sao_Paulo").format("YYYY-MM-DD");
   const data_pagamento = params.data_pagamento || null;
   const data_vencimento = params.data_vencimento || null;
-
-  // Buscar banco padrão
-  const id_banco = await getBancoIdPadrao(user.id);
-  
-  if (!id_banco) {
-    return {
-      success: false,
-      error: "no_bank",
-      message: "Você ainda não tem nenhum banco configurado no ConectFin. Por favor, acesse o sistema e cadastre pelo menos um banco."
-    };
-  }
+  const id_banco = params.id_banco;
+  const recurrence_end_date = params.recurrence_end_date || null;
   
   // Buscar categorias
   const allCategorias = await getAllUserCategorias(user.id, tipo);
@@ -206,7 +184,8 @@ async function actuallyCreateTransaction(params, context) {
     data_pagamento: data_pagamento,
     data_vencimento: data_vencimento,
     id_banco: id_banco,
-    id_categoria: id_categoria
+    id_categoria: id_categoria,
+    recurrence_end_date
   });
   
   let statusPagamento = "";
@@ -228,8 +207,10 @@ async function actuallyCreateTransaction(params, context) {
 📝 ${descricao}
 💰 ${valorFormatado}
 📅 ${dataFormatada}
+🏦 ${params.nome_conta_bancaria}
 📂 ${categoriaUsada?.nome || "Categoria"}
-${statusPagamento}`;
+${statusPagamento}
+${recurrence_end_date ? `🔁 Recorrente até ${formatDate(recurrence_end_date)}` : ""}`;
   
   return {
     success: true,
@@ -242,6 +223,126 @@ ${statusPagamento}`;
     },
     message
   };
+}
+
+function normalizeReply(value) {
+  return String(value || "")
+    .trim()
+    .toLocaleLowerCase("pt-BR")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function resolveBankAccount(reply, accounts) {
+  const numericChoice = reply.match(/^\s*(\d+)(?:\s*[.)-].*)?\s*$/);
+  if (numericChoice) {
+    return accounts[Number(numericChoice[1]) - 1] || null;
+  }
+
+  const normalizedReply = normalizeReply(reply);
+  const matches = accounts.filter((account) => {
+    const name = normalizeReply(account.nome_banco);
+    return normalizedReply === name || normalizedReply.includes(name);
+  });
+
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function parseYesNo(reply) {
+  const normalizedReply = normalizeReply(reply);
+  if (/^(sim|s|isso|correto|e|claro|com certeza)\b/.test(normalizedReply)) return true;
+  if (/^(nao|n|negativo|de jeito nenhum)\b/.test(normalizedReply)) return false;
+  return null;
+}
+
+function parseDate(reply) {
+  const match = String(reply || "").match(/\b(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\b/);
+  if (!match) return null;
+
+  const date = match[1].includes("/")
+    ? `${match[1].slice(6, 10)}-${match[1].slice(3, 5)}-${match[1].slice(0, 2)}`
+    : match[1];
+  const parsed = dayjs(date);
+  return parsed.isValid() && parsed.format("YYYY-MM-DD") === date ? date : null;
+}
+
+function createTransactionResult(data, context) {
+  clearPending(context.user.id);
+  return actuallyCreateTransaction(data, context);
+}
+
+export async function handlePendingTransactionReply(user, reply, context) {
+  const pending = getPending(user.id);
+  if (pending?.flow !== "create_transaction") return null;
+
+  const normalizedReply = normalizeReply(reply);
+  if (/^(cancelar|cancela|desistir|deixa pra la|pare)$/.test(normalizedReply)) {
+    clearPending(user.id);
+    return { success: true, message: "Tudo bem, cancelei o lançamento." };
+  }
+
+  if (pending.step === "bank") {
+    const account = resolveBankAccount(reply, pending.accounts);
+    if (!account) {
+      setPending(user.id, pending);
+      return {
+        success: true,
+        message: "Não identifiquei essa conta. Responda com o número ou o nome de uma das contas:\n\n" +
+          pending.accounts.map((item, index) => `${index + 1}. ${item.nome_banco}`).join("\n")
+      };
+    }
+
+    pending.step = "recurrence";
+    pending.data.id_banco = account.id;
+    pending.data.nome_conta_bancaria = account.nome_banco;
+    setPending(user.id, pending);
+    return {
+      success: true,
+      message: "Esse lançamento é recorrente? Responda *sim* ou *não*."
+    };
+  }
+
+  if (pending.step === "recurrence") {
+    const isRecurring = parseYesNo(reply);
+    if (isRecurring === null) {
+      setPending(user.id, pending);
+      return {
+        success: true,
+        message: "Não consegui identificar. Esse lançamento é recorrente? Responda *sim* ou *não*."
+      };
+    }
+
+    if (!isRecurring) {
+      return createTransactionResult(pending.data, context);
+    }
+
+    pending.step = "recurrence_end_date";
+    setPending(user.id, pending);
+    return {
+      success: true,
+      message: "Qual é a data da última parcela? Informe no formato DD/MM/AAAA."
+    };
+  }
+
+  if (pending.step === "recurrence_end_date") {
+    const recurrenceEndDate = parseDate(reply);
+    const competenceDate = pending.data.data_competencia ||
+      dayjs.tz(dayjs(), "America/Sao_Paulo").format("YYYY-MM-DD");
+
+    if (!recurrenceEndDate || recurrenceEndDate <= competenceDate) {
+      setPending(user.id, pending);
+      return {
+        success: true,
+        message: `Informe uma data válida posterior a ${formatDate(competenceDate)}, no formato DD/MM/AAAA.`
+      };
+    }
+
+    pending.data.recurrence_end_date = recurrenceEndDate;
+    return createTransactionResult(pending.data, context);
+  }
+
+  clearPending(user.id);
+  return null;
 }
 
 /**

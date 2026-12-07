@@ -555,7 +555,6 @@ function deveFazerRetry(parsed) {
   if (!toolDef.required_params || toolDef.required_params.length === 0) return false;
 
   const params = parsed.parameters || {};
-  if (toolDef.param_types?.confirmada && params.confirmada === true) return false;
   if (params.indice != null) return false;
 
   return !toolDef.required_params.some(p => params[p] !== undefined && params[p] !== null);

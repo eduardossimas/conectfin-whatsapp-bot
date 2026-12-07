@@ -47,6 +47,8 @@ Bot de WhatsApp que permite gerenciar finanças pelo celular usando **IA para en
 - **Via imagem** - Envie foto de nota fiscal/recibo
 - **Via PDF** - Envie boleto ou fatura
 - **Categorização automática** - IA escolhe melhor categoria
+- **Seleção da conta bancária** antes de registrar
+- **Lançamentos recorrentes** com escolha da data da última parcela
 
 #### 💸 Contas a Pagar
 - **Listar despesas pendentes** - "O que tenho a pagar?"
@@ -191,11 +193,11 @@ Configure no `.env` o número que deve receber os pedidos de atendimento:
 SUPPORT_CONTACT=+5532991473412
 ```
 
-Na primeira mensagem de cada cliente cadastrado a cada dia, o bot pergunta se
-ele deseja falar com o suporte ou usar o assistente para lançamentos e
-relatórios. Ao escolher o suporte, ou sempre que o cliente solicitar falar
-com o suporte, as mensagens do cliente ficam pausadas e o bot envia uma
-pendência para `SUPPORT_CONTACT`.
+Na primeira mensagem de cada cliente cadastrado a cada dia, o bot informa que
+basta escrever `suporte` para falar com uma pessoa. Caso contrário, a mensagem
+já é processada pelo assistente para lançamentos e relatórios. Ao solicitar o
+suporte, as mensagens do cliente ficam pausadas e o bot envia uma pendência
+para `SUPPORT_CONTACT`.
 
 Depois de concluir o atendimento, o suporte deve enviar ao bot, a partir do
 número configurado, uma mensagem no formato:
@@ -301,9 +303,13 @@ Usuário: o que lancei essa semana?
 ### Conversa contextual:
 ```
 Usuário: paguei 50 de luz
-Bot: É receita ou despesa?
-Usuário: despesa
-Bot: ✅ Lançamento criado! Despesa de R$ 50,00...
+Bot: Em qual conta bancária devo registrar esse lançamento?
+Usuário: 1
+Bot: Esse lançamento é recorrente? Responda sim ou não.
+Usuário: sim
+Bot: Qual é a data da última parcela?
+Usuário: 31/12/2026
+Bot: ✅ Despesa registrada na conta escolhida, recorrente até 31/12/2026.
 ```
 
 ---

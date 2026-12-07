@@ -638,6 +638,7 @@ export async function parseMessage(message) {
   const result = {
     from,
     originalJid: message.key.remoteJid,
+    messageId: message.key.id || null,
     contactName: message.pushName || message.key.pushName || "",
     type,
     text,
