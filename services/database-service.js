@@ -284,6 +284,11 @@ export async function getUserByPhone(phone) {
   return userData; // Retorna objeto completo agora
 }
 
+export async function hasActiveSubscription(userId) {
+  const status = await apiClient.getSubscriptionStatus(userId);
+  return status?.has_active_subscription === true;
+}
+
 export async function getUsersWithPhone() {
   const response = await apiClient.getAllUsers();
   const phones = (response?.users || response || [])

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { apiClient, ConectFinAPI } from "../services/api-client.js";
-import dbService from "../services/database-service.js";
+import dbService, { hasActiveSubscription } from "../services/database-service.js";
 
 test("API errors preserve HTTP status for callers", () => {
   const client = new ConectFinAPI();
@@ -46,5 +46,27 @@ test("phone lookup treats only 404 as an absent user and propagates other failur
     assert.equal(await dbService.getUserIdByPhone(phone), null);
   } finally {
     apiClient.getUserByPhone = originalGetUserByPhone;
+  }
+});
+
+test("payment reminder eligibility follows the API subscription status", async () => {
+  const originalGetSubscriptionStatus = apiClient.getSubscriptionStatus;
+
+  try {
+    apiClient.getSubscriptionStatus = async (userId) => {
+      assert.equal(userId, "reminder-test-user");
+      return { has_active_subscription: true };
+    };
+    assert.equal(await hasActiveSubscription("reminder-test-user"), true);
+
+    apiClient.getSubscriptionStatus = async () => ({ has_active_subscription: false });
+    assert.equal(await hasActiveSubscription("reminder-test-user"), false);
+
+    apiClient.getSubscriptionStatus = async () => {
+      throw new Error("API indisponível");
+    };
+    await assert.rejects(hasActiveSubscription("reminder-test-user"), /API indisponível/);
+  } finally {
+    apiClient.getSubscriptionStatus = originalGetSubscriptionStatus;
   }
 });

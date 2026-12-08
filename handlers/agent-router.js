@@ -6,7 +6,7 @@
  */
 
 import { runAgent } from "../services/ai-service.js";
-import { getUserByPhone } from "../services/database-service.js";
+import { getUserByPhone, hasActiveSubscription } from "../services/database-service.js";
 import { sendWhatsAppText, formatErrorMessage } from "../services/whatsapp-service-unified.js";
 import { TOOLS, executeTool, handlePendingTransactionReply } from "../tools/index.js";
 import { sleep } from "../utils/helpers.js";
@@ -21,6 +21,7 @@ import {
 import { polishAndSend } from "../services/message-polish-service.js";
 import { isDuplicateIncomingMessage } from "../services/incoming-message-deduplication.js";
 import { addDaysToDateKey, getCalendarDateKey } from "../services/reminder-date-utils.js";
+import { createOneTimeNotificationGuard } from "../services/one-time-notification-guard.js";
 import {
   endSupport,
   getSupportCustomerFromMessage,
@@ -34,11 +35,15 @@ const UNREGISTERED_USER_MESSAGE =
   "Bem-vindo ao ConectFin! 👋\n\n" +
   "Se você já é nosso cliente, cadastre seu número no sistema para que eu possa " +
   "dar respostas precisas com base nas suas informações.";
+const SUBSCRIPTION_REQUIRED_MESSAGE =
+  "⚠️ Sua conta não tem uma assinatura ativa ou o período de teste expirou.\n\n" +
+  "Para continuar usando o assistente e o suporte pelo WhatsApp, regularize sua assinatura no ConectFin e envie uma nova mensagem.";
 
 // Mantém os contatos não cadastrados já notificados durante a execução do bot.
 const notifiedUnregisteredContacts = new Set();
 const notifiedSupportContacts = new Set();
 const notifyingSupportContacts = new Set();
+const subscriptionRequiredNoticeGuard = createOneTimeNotificationGuard();
 const DAILY_CHOICE_MESSAGE =
   "Olá! 👋\n\n" +
   "Se quiser falar com o suporte, escreva *suporte*.\n" +
@@ -63,6 +68,11 @@ export async function sendPaymentReminders(phone) {
 
   if (!user) {
     console.warn(`⚠️ [REMINDER] Usuário não encontrado para ${phone}`);
+    return false;
+  }
+
+  if (!(await hasActiveSubscription(user.id))) {
+    console.log(`⏭️ [REMINDER] Assinatura inativa ou trial expirado para ${phone}`);
     return false;
   }
 
@@ -311,6 +321,20 @@ export async function handleWhatsAppMessageAgent(message) {
     }
 
     console.log(`✅ [AGENT-ROUTER] Usuário: ${user.nome || 'N/A'} (ID: ${user.id})`);
+
+    if (!(await hasActiveSubscription(user.id))) {
+      console.log(`⏭️ [AGENT-ROUTER] Interação bloqueada: assinatura inativa ou trial expirado para ${from}`);
+      const noticeSent = await subscriptionRequiredNoticeGuard.sendOnce(from, async () => {
+        await sendWhatsAppText(originalJid || from, SUBSCRIPTION_REQUIRED_MESSAGE);
+        addMessage(from, "assistant", SUBSCRIPTION_REQUIRED_MESSAGE);
+      });
+      if (!noticeSent) {
+        console.log(`🔇 [AGENT-ROUTER] Aviso de assinatura já enviado para ${from}`);
+      }
+      return;
+    }
+
+    subscriptionRequiredNoticeGuard.clear(from);
 
     // O suporte assume a conversa até enviar o comando de encerramento.
     if (isWaitingForSupport(from)) {

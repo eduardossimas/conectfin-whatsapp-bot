@@ -206,6 +206,10 @@ class ConectFinAPI {
     return this.get(`/users/by-phone/${encodeURIComponent(phone)}`);
   }
 
+  async getSubscriptionStatus(userId) {
+    return this.get("/subscriptions/status", { user_id: userId });
+  }
+
   async getAllUsers() {
     return this.get("/admin/users");
   }
