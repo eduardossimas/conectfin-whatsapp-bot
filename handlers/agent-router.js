@@ -20,6 +20,7 @@ import {
 } from "../services/conversation-memory.js";
 import { polishAndSend } from "../services/message-polish-service.js";
 import { isDuplicateIncomingMessage } from "../services/incoming-message-deduplication.js";
+import { addDaysToDateKey, getCalendarDateKey } from "../services/reminder-date-utils.js";
 import {
   endSupport,
   getSupportCustomerFromMessage,
@@ -71,12 +72,10 @@ export async function sendPaymentReminders(phone) {
     throw new Error(result.message || "Não foi possível consultar contas a pagar");
   }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const limitDate = new Date(today);
-  limitDate.setDate(limitDate.getDate() + 3);
+  const today = getCalendarDateKey(new Date(), config.PAYMENT_REMINDER_TIMEZONE);
+  const limitDate = addDaysToDateKey(today, 7);
   const relevantItems = (result.data?.items || []).filter((item) => {
-    const dueDate = parseReminderDate(item.data_vencimento);
+    const dueDate = getCalendarDateKey(item.data_vencimento, config.PAYMENT_REMINDER_TIMEZONE);
     if (!dueDate) return false;
     return dueDate <= limitDate;
   }).slice(0, 10);
@@ -90,11 +89,11 @@ export async function sendPaymentReminders(phone) {
     `${index + 1}. ${item.descricao} — ${formatReminderCurrency(item.valor)} (vence ${formatReminderDate(item.data_vencimento)})`
   ).join("\n");
   const overdueCount = relevantItems.filter((item) =>
-    parseReminderDate(item.data_vencimento) < today
+    getCalendarDateKey(item.data_vencimento, config.PAYMENT_REMINDER_TIMEZONE) < today
   ).length;
   const title = overdueCount
-    ? `🔔 Lembrete: Você tem ${relevantItems.length} conta${relevantItems.length === 1 ? "" : "s"} vencendo nos próximos 3 dias ou vencida${relevantItems.length === 1 ? "" : "s"}:`
-    : `🔔 Lembrete: Você tem ${relevantItems.length} conta${relevantItems.length === 1 ? "" : "s"} vencendo nos próximos 3 dias:`;
+    ? `🔔 Lembrete: Você tem ${relevantItems.length} conta${relevantItems.length === 1 ? "" : "s"} vencendo nos próximos 7 dias ou vencida${relevantItems.length === 1 ? "" : "s"}:`
+    : `🔔 Lembrete: Você tem ${relevantItems.length} conta${relevantItems.length === 1 ? "" : "s"} vencendo nos próximos 7 dias:`;
 
   const reminderMessage = `${title}\n${list}`;
   await sendWhatsAppText(phone, reminderMessage);
@@ -109,16 +108,9 @@ function formatReminderCurrency(value) {
 }
 
 function formatReminderDate(value) {
-  const [, month, day] = String(value).slice(0, 10).split("-");
+  const dateKey = getCalendarDateKey(value, config.PAYMENT_REMINDER_TIMEZONE);
+  const [, month, day] = dateKey.split("-");
   return `${day}/${month}`;
-}
-
-function parseReminderDate(value) {
-  if (!value) return null;
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return null;
-  date.setHours(0, 0, 0, 0);
-  return date;
 }
 
 function isSupportChoice(text = "") {

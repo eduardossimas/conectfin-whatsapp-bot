@@ -61,7 +61,8 @@ class DatabaseService {
     } catch (error) {
       console.error('[DB] ❌ Erro ao buscar usuário por telefone:', error.message);
       console.error('[DB] 📍 Stack trace:', error.stack);
-      return null;
+      if (error.status === 404) return null;
+      throw error;
     }
   }
 
@@ -182,7 +183,7 @@ class DatabaseService {
 
     } catch (error) {
       console.error('[DB] ❌ Erro ao buscar transações:', error.message);
-      return [];
+      throw error;
     }
   }
 

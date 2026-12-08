@@ -173,7 +173,7 @@ ALLOWED_WHATSAPP: "+5532991473412", // Seu número aqui
 
 ### 2. Lembretes de contas a pagar
 
-O bot consulta diariamente as contas vencidas ou com vencimento nos próximos três dias.
+O bot consulta diariamente as contas vencidas ou com vencimento nos próximos sete dias.
 Configure o horário no `.env` (formato `HH:mm`, no fuso de São Paulo por padrão):
 
 ```env

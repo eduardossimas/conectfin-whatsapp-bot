@@ -167,20 +167,26 @@ class ConectFinAPI {
       data: error.response?.data,
     });
 
-    // Lançar erro com mensagem amigável
+    // Preservar status para que os chamadores distingam 404 de falhas transitórias.
+    let friendlyMessage;
     if (status === 400) {
-      throw new Error(`Dados inválidos: ${message}`);
+      friendlyMessage = `Dados inválidos: ${message}`;
     } else if (status === 401) {
-      throw new Error(`Não autorizado: ${message}`);
+      friendlyMessage = `Não autorizado: ${message}`;
     } else if (status === 403) {
-      throw new Error(`Acesso negado: ${message}`);
+      friendlyMessage = `Acesso negado: ${message}`;
     } else if (status === 404) {
-      throw new Error(`Recurso não encontrado: ${message}`);
+      friendlyMessage = `Recurso não encontrado: ${message}`;
     } else if (status >= 500) {
-      throw new Error(`Erro no servidor: ${message}`);
+      friendlyMessage = `Erro no servidor: ${message}`;
     } else {
-      throw new Error(`Erro na API: ${message}`);
+      friendlyMessage = `Erro na API: ${message}`;
     }
+
+    const apiError = new Error(friendlyMessage);
+    apiError.status = status;
+    apiError.code = error.code;
+    throw apiError;
   }
 
   // ========================= ENDPOINTS ESPECÍFICOS =========================
