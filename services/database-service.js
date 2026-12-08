@@ -61,7 +61,8 @@ class DatabaseService {
     } catch (error) {
       console.error('[DB] ❌ Erro ao buscar usuário por telefone:', error.message);
       console.error('[DB] 📍 Stack trace:', error.stack);
-      return null;
+      if (error.status === 404) return null;
+      throw error;
     }
   }
 
@@ -182,7 +183,7 @@ class DatabaseService {
 
     } catch (error) {
       console.error('[DB] ❌ Erro ao buscar transações:', error.message);
-      return [];
+      throw error;
     }
   }
 
@@ -281,6 +282,11 @@ export default dbService;
 export async function getUserByPhone(phone) {
   const userData = await dbService.getUserIdByPhone(phone);
   return userData; // Retorna objeto completo agora
+}
+
+export async function hasActiveSubscription(userId) {
+  const status = await apiClient.getSubscriptionStatus(userId);
+  return status?.has_active_subscription === true;
 }
 
 export async function getUsersWithPhone() {

@@ -173,7 +173,7 @@ ALLOWED_WHATSAPP: "+5532991473412", // Seu número aqui
 
 ### 2. Lembretes de contas a pagar
 
-O bot consulta diariamente as contas vencidas ou com vencimento nos próximos três dias.
+O bot consulta diariamente as contas vencidas ou com vencimento nos próximos sete dias.
 Configure o horário no `.env` (formato `HH:mm`, no fuso de São Paulo por padrão):
 
 ```env
@@ -182,7 +182,14 @@ PAYMENT_REMINDER_TIMEZONE=America/Sao_Paulo
 PAYMENT_REMINDER_RECIPIENTS=
 ```
 
-Com essa configuração vazia, o bot busca os usuários com telefone cadastrados na API.
+Com essa configuração vazia, o bot busca os usuários com telefone cadastrados na API. Para cada
+interação e lembrete, confirma na API que a assinatura está ativa ou que o período de trial ainda é
+válido; usuários sem acesso ativo não podem usar o assistente ou o suporte e não recebem lembretes.
+Destinatários informados manualmente também passam por essa validação. O aviso para regularizar o
+acesso só é enviado em resposta a uma mensagem recebida do cliente, nunca de forma proativa. Ele é
+enviado uma única vez por contato enquanto a conta estiver bloqueada. As mensagens seguintes são
+ignoradas silenciosamente enquanto o acesso continuar bloqueado; o controle é reiniciado quando o
+bot volta a verificar esse contato com acesso ativo.
 Para um teste restrito, informe um ou mais números separados por vírgula.
 
 ### 3. Atendimento pelo suporte

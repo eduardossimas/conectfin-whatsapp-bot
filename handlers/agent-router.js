@@ -6,7 +6,7 @@
  */
 
 import { runAgent } from "../services/ai-service.js";
-import { getUserByPhone } from "../services/database-service.js";
+import { getUserByPhone, hasActiveSubscription } from "../services/database-service.js";
 import { sendWhatsAppText, formatErrorMessage } from "../services/whatsapp-service-unified.js";
 import { TOOLS, executeTool, handlePendingTransactionReply } from "../tools/index.js";
 import { sleep } from "../utils/helpers.js";
@@ -20,6 +20,8 @@ import {
 } from "../services/conversation-memory.js";
 import { polishAndSend } from "../services/message-polish-service.js";
 import { isDuplicateIncomingMessage } from "../services/incoming-message-deduplication.js";
+import { addDaysToDateKey, getCalendarDateKey } from "../services/reminder-date-utils.js";
+import { createOneTimeNotificationGuard } from "../services/one-time-notification-guard.js";
 import {
   endSupport,
   getSupportCustomerFromMessage,
@@ -33,11 +35,15 @@ const UNREGISTERED_USER_MESSAGE =
   "Bem-vindo ao ConectFin! 👋\n\n" +
   "Se você já é nosso cliente, cadastre seu número no sistema para que eu possa " +
   "dar respostas precisas com base nas suas informações.";
+const SUBSCRIPTION_REQUIRED_MESSAGE =
+  "⚠️ Sua conta não tem uma assinatura ativa ou o período de teste expirou.\n\n" +
+  "Para continuar usando o assistente e o suporte pelo WhatsApp, regularize sua assinatura no ConectFin e envie uma nova mensagem.";
 
 // Mantém os contatos não cadastrados já notificados durante a execução do bot.
 const notifiedUnregisteredContacts = new Set();
 const notifiedSupportContacts = new Set();
 const notifyingSupportContacts = new Set();
+const subscriptionRequiredNoticeGuard = createOneTimeNotificationGuard();
 const DAILY_CHOICE_MESSAGE =
   "Olá! 👋\n\n" +
   "Se quiser falar com o suporte, escreva *suporte*.\n" +
@@ -65,18 +71,21 @@ export async function sendPaymentReminders(phone) {
     return false;
   }
 
+  if (!(await hasActiveSubscription(user.id))) {
+    console.log(`⏭️ [REMINDER] Assinatura inativa ou trial expirado para ${phone}`);
+    return false;
+  }
+
   const context = { user, from: phone, originalJid: phone };
   const result = await executeTool("get_payables", { limit: 100 }, context);
   if (!result.success) {
     throw new Error(result.message || "Não foi possível consultar contas a pagar");
   }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const limitDate = new Date(today);
-  limitDate.setDate(limitDate.getDate() + 3);
+  const today = getCalendarDateKey(new Date(), config.PAYMENT_REMINDER_TIMEZONE);
+  const limitDate = addDaysToDateKey(today, 7);
   const relevantItems = (result.data?.items || []).filter((item) => {
-    const dueDate = parseReminderDate(item.data_vencimento);
+    const dueDate = getCalendarDateKey(item.data_vencimento, config.PAYMENT_REMINDER_TIMEZONE);
     if (!dueDate) return false;
     return dueDate <= limitDate;
   }).slice(0, 10);
@@ -90,11 +99,11 @@ export async function sendPaymentReminders(phone) {
     `${index + 1}. ${item.descricao} — ${formatReminderCurrency(item.valor)} (vence ${formatReminderDate(item.data_vencimento)})`
   ).join("\n");
   const overdueCount = relevantItems.filter((item) =>
-    parseReminderDate(item.data_vencimento) < today
+    getCalendarDateKey(item.data_vencimento, config.PAYMENT_REMINDER_TIMEZONE) < today
   ).length;
   const title = overdueCount
-    ? `🔔 Lembrete: Você tem ${relevantItems.length} conta${relevantItems.length === 1 ? "" : "s"} vencendo nos próximos 3 dias ou vencida${relevantItems.length === 1 ? "" : "s"}:`
-    : `🔔 Lembrete: Você tem ${relevantItems.length} conta${relevantItems.length === 1 ? "" : "s"} vencendo nos próximos 3 dias:`;
+    ? `🔔 Lembrete: Você tem ${relevantItems.length} conta${relevantItems.length === 1 ? "" : "s"} vencendo nos próximos 7 dias ou vencida${relevantItems.length === 1 ? "" : "s"}:`
+    : `🔔 Lembrete: Você tem ${relevantItems.length} conta${relevantItems.length === 1 ? "" : "s"} vencendo nos próximos 7 dias:`;
 
   const reminderMessage = `${title}\n${list}`;
   await sendWhatsAppText(phone, reminderMessage);
@@ -109,16 +118,9 @@ function formatReminderCurrency(value) {
 }
 
 function formatReminderDate(value) {
-  const [, month, day] = String(value).slice(0, 10).split("-");
+  const dateKey = getCalendarDateKey(value, config.PAYMENT_REMINDER_TIMEZONE);
+  const [, month, day] = dateKey.split("-");
   return `${day}/${month}`;
-}
-
-function parseReminderDate(value) {
-  if (!value) return null;
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return null;
-  date.setHours(0, 0, 0, 0);
-  return date;
 }
 
 function isSupportChoice(text = "") {
@@ -319,6 +321,20 @@ export async function handleWhatsAppMessageAgent(message) {
     }
 
     console.log(`✅ [AGENT-ROUTER] Usuário: ${user.nome || 'N/A'} (ID: ${user.id})`);
+
+    if (!(await hasActiveSubscription(user.id))) {
+      console.log(`⏭️ [AGENT-ROUTER] Interação bloqueada: assinatura inativa ou trial expirado para ${from}`);
+      const noticeSent = await subscriptionRequiredNoticeGuard.sendOnce(from, async () => {
+        await sendWhatsAppText(originalJid || from, SUBSCRIPTION_REQUIRED_MESSAGE);
+        addMessage(from, "assistant", SUBSCRIPTION_REQUIRED_MESSAGE);
+      });
+      if (!noticeSent) {
+        console.log(`🔇 [AGENT-ROUTER] Aviso de assinatura já enviado para ${from}`);
+      }
+      return;
+    }
+
+    subscriptionRequiredNoticeGuard.clear(from);
 
     // O suporte assume a conversa até enviar o comando de encerramento.
     if (isWaitingForSupport(from)) {
