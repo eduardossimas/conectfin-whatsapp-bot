@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { apiClient, ConectFinAPI } from "../services/api-client.js";
 import dbService, { hasActiveSubscription } from "../services/database-service.js";
+import { executeGetPayables } from "../tools/executors.js";
 
 test("API errors preserve HTTP status for callers", () => {
   const client = new ConectFinAPI();
@@ -68,5 +69,44 @@ test("payment reminder eligibility follows the API subscription status", async (
     await assert.rejects(hasActiveSubscription("reminder-test-user"), /API indisponível/);
   } finally {
     apiClient.getSubscriptionStatus = originalGetSubscriptionStatus;
+  }
+});
+
+test("payables lookup scans later transaction pages", async () => {
+  const originalGetTransactions = dbService.getTransactions;
+  const laterPayable = {
+    id: "older-unpaid-bill",
+    tipo_lancamento: "despesa",
+    data_pagamento: null,
+    data_vencimento: "2026-12-20",
+    valor: 25,
+    descricao: "Conta antiga"
+  };
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({
+    id: `paid-${index}`,
+    tipo_lancamento: "despesa",
+    data_pagamento: "2026-12-01",
+    data_vencimento: "2026-12-01",
+    valor: 10,
+    descricao: "Conta paga"
+  }));
+  const requestedPages = [];
+
+  try {
+    dbService.getTransactions = async (userId, filters) => {
+      assert.equal(userId, "reminder-test-user");
+      requestedPages.push(filters.page);
+      return filters.page === 1 ? firstPage : [laterPayable];
+    };
+
+    const result = await executeGetPayables(
+      { limit: 100 },
+      { user: { id: "reminder-test-user" } }
+    );
+
+    assert.deepEqual(requestedPages, [1, 2]);
+    assert.equal(result.data.items.some((item) => item.id === laterPayable.id), true);
+  } finally {
+    dbService.getTransactions = originalGetTransactions;
   }
 });
