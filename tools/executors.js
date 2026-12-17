@@ -352,11 +352,22 @@ export async function executeGetPayables(params, context) {
   const { user } = context;
   const limit = params.limit || 20;
   
-  // Buscar despesas sem data_pagamento
-  const transactions = await dbService.getTransactions(user.id, {
-    type: 'despesa',
-    limit: 100
-  });
+  const pageSize = 100;
+  const transactions = [];
+  let page = 1;
+  while (true) {
+    const pageTransactions = await dbService.getTransactions(user.id, {
+      type: 'despesa',
+      page,
+      limit: pageSize
+    });
+    if (!Array.isArray(pageTransactions)) {
+      throw new Error("A API retornou uma lista inválida de transações");
+    }
+    transactions.push(...pageTransactions);
+    if (pageTransactions.length < pageSize) break;
+    page += 1;
+  }
   
   // Filtrar apenas pendentes (sem data_pagamento) E que sejam despesas
   const pendentes = transactions.filter(t => !t.data_pagamento && t.tipo_lancamento === 'despesa');
