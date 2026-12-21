@@ -173,11 +173,14 @@ ALLOWED_WHATSAPP: "+5532991473412", // Seu número aqui
 
 ### 2. Lembretes de contas a pagar
 
-O bot consulta diariamente as contas vencidas ou com vencimento nos próximos sete dias.
-Configure o horário no `.env` (formato `HH:mm`, no fuso de São Paulo por padrão):
+O bot consulta semanalmente as contas vencidas ou com vencimento nos próximos sete dias.
+Configure o dia da semana e o horário no `.env` (horário no formato `HH:mm`, no fuso de São Paulo
+por padrão). O dia aceita `0`-`6` (0 = domingo) ou o nome (`segunda`, `terca`, ...); use `diario`
+para voltar ao envio de todos os dias:
 
 ```env
 PAYMENT_REMINDER_TIME=09:00
+PAYMENT_REMINDER_DAY_OF_WEEK=segunda
 PAYMENT_REMINDER_TIMEZONE=America/Sao_Paulo
 PAYMENT_REMINDER_RECIPIENTS=
 ```
