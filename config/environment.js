@@ -108,6 +108,9 @@ export const config = {
   // Lembretes de contas a pagar
   PAYMENT_REMINDER_TIME: process.env.PAYMENT_REMINDER_TIME || "09:00",
   PAYMENT_REMINDER_TIMEZONE: process.env.PAYMENT_REMINDER_TIMEZONE || "America/Sao_Paulo",
+  // Dia da semana do lembrete: 0-6 (0 = domingo) ou nome (segunda, terca, ...).
+  // Use "diario" para voltar ao envio todos os dias.
+  PAYMENT_REMINDER_DAY_OF_WEEK: process.env.PAYMENT_REMINDER_DAY_OF_WEEK || "segunda",
   PAYMENT_REMINDER_RECIPIENTS: (process.env.PAYMENT_REMINDER_RECIPIENTS || "")
     .split(",")
     .map((phone) => normalizeWhatsAppPhone(phone))
